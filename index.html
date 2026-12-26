@@ -45,7 +45,7 @@ button:active{transform:scale(0.98);}
 <div id="sub" style="font-size:13px;color:var(--text-secondary);text-align:center;margin:6px 0 12px;"></div>
 <div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Home chord (the one everything resolves to)</div>
 <div id="home" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:14px;"></div>
-<div id="tabs" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:14px;"></div>
+<div id="tabs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;margin-bottom:14px;"></div>
 
 <div id="pE">
   <div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Scale notes</div>
@@ -97,6 +97,7 @@ button:active{transform:scale(0.98);}
   <div id="b_how" style="display:none;margin-top:10px;font-size:14px;line-height:1.6;"></div>
 </div>
 <div id="pT" style="display:none;"></div>
+<div id="pKY" style="display:none;"></div>
 <div id="pP" style="display:none;"><div id="pQ"></div><div id="pPT"></div><div id="pBK"></div><div id="pRP"></div></div>
 </div>
 <script>
@@ -836,11 +837,169 @@ function tuStop(){
   if($('t_note'))tuShow(null);
 }
 function updateTools(){if(window.pracRefresh)pracRefresh();if(!TREADY)return;etReset();etInfo();}
+/* PK:BEGIN pure logic for Partner Keys. Needs PCL, LET, MAJ, pcOf, spellStrict. No DOM. */
+var PK_LETTERS=['C','D','E','F','G','A','B'];
+var PK_PAIRS={C:['Cb','C#'],D:['Db'],E:['Eb'],F:['F#'],G:['Gb'],A:['Ab'],B:['Bb']};
+var PK_SHARPS=['F','C','G','D','A','E','B'],PK_FLATS=['B','E','A','D','G','C','F'];
+function pkInfo(name){
+  var pc=pcOf(name),sp=spellStrict(name,MAJ.map(function(x){return (pc+x)%12;}));
+  var sh=[],fl=[];
+  sp.n.forEach(function(n){if(!n)return;if(n.charAt(1)==='#')sh.push(n);else if(n.charAt(1)==='b')fl.push(n);});
+  return {name:name,notes:sp.n,dbl:sp.dbl,sharps:sh,flats:fl,count:sh.length+fl.length,type:sh.length?'sharps':(fl.length?'flats':'none')};
+}
+function pkPairs(){var out=[];PK_LETTERS.forEach(function(L){PK_PAIRS[L].forEach(function(p){out.push([L,p]);});});return out;}
+function pkPair(letter,alt){
+  var p=PK_PAIRS[letter];if(!p)return null;
+  var a=pkInfo(letter),b=pkInfo(p[alt<p.length?alt:0]);
+  return {a:a,b:b,total:a.count+b.count};
+}
+function pkSlots(a,b){
+  return PK_SHARPS.map(function(L){
+    var f=function(i){return i.sharps.concat(i.flats).filter(function(n){return n.charAt(0)===L;})[0];};
+    var na=f(a),nb=f(b);
+    return {letter:L,note:na||nb||null,owner:na?'a':(nb?'b':null),both:!!(na&&nb)};
+  });
+}
+function pkOff(n){var c=n.charAt(1);return c==='#'?1:(c==='b'?-1:0);}
+function pkChanges(a,b){
+  return a.notes.map(function(na,i){
+    var nb=b.notes[i],oa=pkOff(na),ob=pkOff(nb),text;
+    if(oa===0&&ob!==0)text='adds '+(ob>0?'#':'b');
+    else if(ob===0&&oa!==0)text='removes '+(oa>0?'#':'b');
+    else text=oa===ob?'same':'changes';
+    return {degree:i+1,from:na,to:nb,shift:ob-oa,text:text};
+  });
+}
+function pkPlural(n,type){return n+' '+(type==='sharps'?(n===1?'sharp':'sharps'):(n===1?'flat':'flats'));}
+function pkPart(i){return i.name+' has '+(i.count?pkPlural(i.count,i.type):'no accidentals');}
+function pkSumText(a,b){return pkPart(a)+' and '+pkPart(b)+': '+a.count+' + '+b.count+' = '+(a.count+b.count)+'.';}
+function pkQuestion(r1,r2){
+  var all=pkPairs(),pr=all[Math.floor(r1*all.length)%all.length],flip=r2>=0.5;
+  var g=pkInfo(flip?pr[1]:pr[0]),k=pkInfo(flip?pr[0]:pr[1]);
+  var given=g.count?('has '+pkPlural(g.count,g.type)):'has no sharps or flats';
+  var what=k.count?k.type:'sharps or flats';
+  return {given:g.name,ask:k.name,answer:k.count,sum:pkSumText(g,k),text:g.name+' '+given+'. How many '+what+' does '+k.name+' have?'};
+}
+/* PK:END */
+/* ---------- Partner keys: screen ---------- */
+var PK={let:'G',alt:0,flip:false,q:null,pick:-1,score:0,tot:0,streak:0,best:0,ready:false};
+function pkSync(i){
+  var n=keys[i].k,L=n.charAt(0),p=PK_PAIRS[L]||[],ix=p.indexOf(n);
+  PK.let=L;PK.alt=ix>=0?ix:0;PK.flip=false;
+  if(PK.ready)pkRender();
+}
+function pkBox(parent,title){
+  var d=document.createElement('div');d.style.cssText='background:var(--bg-neutral);border-radius:12px;padding:12px;margin-bottom:12px;';
+  if(title){var t=document.createElement('div');t.textContent=title;t.style.cssText='font-size:15px;font-weight:500;margin-bottom:8px;';d.appendChild(t);}
+  parent.appendChild(d);return d;
+}
+function pkText(parent,text,sec){
+  var p=document.createElement('p');p.textContent=text;
+  p.style.cssText='margin:0 0 8px;font-size:14px;line-height:1.55;'+(sec?'color:var(--text-secondary);':'');
+  parent.appendChild(p);return p;
+}
+function pkRow(parent,gap){var r=document.createElement('div');r.style.cssText='display:flex;flex-wrap:wrap;gap:'+(gap||6)+'px;margin-bottom:10px;';parent.appendChild(r);return r;}
+function pkChip(parent,text,on,extra){
+  var s=document.createElement('div');s.textContent=text;
+  s.style.cssText='text-align:center;padding:5px 2px;border-radius:var(--radius);font-size:13px;border:1px solid '+(on?'var(--border-accent)':'var(--border)')+';background:'+(on?'var(--bg-accent)':'var(--surface-2)')+';color:'+(on?'var(--text-accent)':'var(--text-primary)')+';'+(extra||'');
+  parent.appendChild(s);return s;
+}
+function pkSigText(i){return i.count?pkPlural(i.count,i.type):'no sharps or flats';}
+function pkRender(){
+  var root=$('pKY');if(!root)return;root.innerHTML='';
+  var pr=pkPair(PK.let,PK.alt),A=PK.flip?pr.b:pr.a,B=PK.flip?pr.a:pr.b;
+  // 1. picker
+  var c0=pkBox(root,'Partner keys');
+  pkText(c0,'Two major keys that share a letter name are a half step apart, and their accidentals always add up to 7. Pick a letter to compare them.');
+  var lr=pkRow(c0);
+  PK_LETTERS.forEach(function(L){mkBtn(lr,L,PK.let===L,function(){PK.let=L;PK.alt=0;PK.flip=false;pkRender();});});
+  var parts=PK_PAIRS[PK.let];
+  if(parts.length>1){var ar=pkRow(c0);parts.forEach(function(p,i){mkBtn(ar,PK.let+' and '+p,PK.alt===i,function(){PK.alt=i;PK.flip=false;pkRender();});});}
+  var sr=pkRow(c0);mkBtn(sr,'Swap sides',false,function(){PK.flip=!PK.flip;pkRender();});
+  // 2. signatures
+  var c1=pkBox(root,A.name+' and '+B.name);
+  var g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px;';c1.appendChild(g);
+  [[A,true],[B,false]].forEach(function(x){
+    var k=x[0],on=x[1],d=document.createElement('div');
+    d.style.cssText='padding:10px;border-radius:var(--radius);border:'+(on?'1.5px solid var(--border-accent)':'1px solid var(--border-strong)')+';background:'+(on?'var(--bg-accent)':'var(--surface-2)')+';color:'+(on?'var(--text-accent)':'var(--text-primary)')+';';
+    d.innerHTML='<div style="font-size:22px;font-weight:500;line-height:1.2;"></div><div style="font-size:13px;margin-top:2px;"></div><div style="font-size:13px;opacity:0.85;margin-top:4px;"></div>';
+    d.children[0].textContent=k.name+' major';d.children[1].textContent=pkSigText(k);
+    d.children[2].textContent=k.count?k.sharps.concat(k.flats).join(' '):'All natural notes';
+    g.appendChild(d);
+  });
+  // 3. seven slots
+  var c2=pkBox(root,'Seven slots, seven letters');
+  var sg=document.createElement('div');sg.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:8px;';c2.appendChild(sg);
+  pkSlots(A,B).forEach(function(s){
+    var on=s.owner==='a',d=pkChip(sg,s.note||s.letter,on,'padding:6px 0;');
+    d.setAttribute('role','img');d.setAttribute('aria-label',s.letter+' is '+(s.note||'natural')+' in '+(s.owner==='a'?A.name:B.name));
+    var o=document.createElement('div');o.textContent=s.owner==='a'?A.name:B.name;o.style.cssText='font-size:11px;opacity:0.8;';d.appendChild(o);
+  });
+  pkText(c2,A.name+': '+A.count+'   +   '+B.name+': '+B.count+'   =   '+(A.count+B.count),false).style.fontWeight='500';
+  pkText(c2,'Each of the seven letters carries an accidental in exactly one of the two keys. Filled slots belong to '+A.name+', outlined slots to '+B.name+'.',true);
+  // 4. note by note
+  var c3=pkBox(root,'What changes, note by note');
+  var dir=(pcOf(B.name)-pcOf(A.name)+12)%12===11?'down':'up';
+  pkText(c3,'Going from '+A.name+' to '+B.name+', every note moves one half step '+dir+'. That is why the accidentals shift.',true);
+  var tb=document.createElement('div');tb.style.cssText='display:grid;grid-template-columns:28px repeat(3,minmax(0,1fr));gap:4px;align-items:center;';c3.appendChild(tb);
+  ['',A.name,B.name,'Change'].forEach(function(h){var d=document.createElement('div');d.textContent=h;d.style.cssText='font-size:12px;color:var(--text-secondary);text-align:center;';tb.appendChild(d);});
+  pkChanges(A,B).forEach(function(c){
+    var n=document.createElement('div');n.textContent=c.degree;n.style.cssText='font-size:12px;color:var(--text-secondary);text-align:center;';tb.appendChild(n);
+    pkChip(tb,c.from,pkOff(c.from)!==0,'font-weight:'+(pkOff(c.from)!==0?'500':'400')+';');
+    pkChip(tb,c.to,pkOff(c.to)!==0,'font-weight:'+(pkOff(c.to)!==0?'500':'400')+';');
+    pkChip(tb,c.text,false,'font-size:12px;');
+  });
+  pkText(c3,'Highlighted notes carry an accidental in that key.',true).style.marginTop='8px';
+  // 5. order of sharps and flats
+  var c4=pkBox(root,'Order of sharps and flats');
+  [['Sharps',PK_SHARPS,'sharps','Father Charles Goes Down And Ends Battle'],['Flats',PK_FLATS,'flats',"Battle Ends And Down Goes Charles's Father"]].forEach(function(r){
+    var used={};[A,B].forEach(function(k){k[r[2]].forEach(function(n){used[n.charAt(0)]=true;});});
+    pkText(c4,r[0]+': '+r[3],true).style.marginBottom='4px';
+    var row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:10px;';c4.appendChild(row);
+    r[1].forEach(function(L,i){var d=pkChip(row,L,!!used[L],'padding:6px 0;');var s=document.createElement('div');s.textContent=i+1;s.style.cssText='font-size:11px;opacity:0.7;';d.appendChild(s);});
+  });
+  pkText(c4,'The flats run in the reverse order of the sharps. A key with n sharps uses the first n sharps. Its partner uses flats on the other letters, the first 7 minus n flats, so the two always total 7.',true);
+  // 6. quiz
+  var c5=pkBox(root,'Quiz');c5.id='pk_quiz';
+  pkQuizRender();
+}
+function pkQuizRender(){
+  var box=$('pk_quiz');if(!box)return;
+  while(box.children.length>1)box.removeChild(box.lastChild);
+  if(!PK.q){PK.q=pkQuestion(Math.random(),Math.random());PK.pick=-1;}
+  var q=PK.q,done=PK.pick>=0;
+  var qt=pkText(box,q.text);qt.style.fontSize='15px';qt.style.fontWeight='500';
+  var g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px;';box.appendChild(g);
+  for(var n=0;n<=7;n++)(function(n){
+    var b=mkBtn(g,String(n),false,function(){pkAnswer(n);});b.style.padding='10px 0';b.style.fontSize='15px';
+    if(done){
+      b.disabled=true;
+      if(n===q.answer){b.style.background='var(--bg-accent)';b.style.borderColor='var(--border-accent)';b.style.color='var(--text-accent)';b.style.fontWeight='500';}
+      else if(n===PK.pick){b.style.textDecoration='line-through';b.style.opacity='0.6';}
+    }
+  })(n);
+  var fb=document.createElement('div');fb.setAttribute('aria-live','polite');fb.style.cssText='font-size:14px;min-height:22px;margin-bottom:6px;';box.appendChild(fb);
+  if(done){
+    var ok=PK.pick===q.answer;
+    fb.textContent=(ok?'Correct. ':'Not quite. The answer is '+q.answer+'. ')+q.sum;
+    var nb=mkBtn(box,'Next question',false,function(){PK.q=null;PK.pick=-1;pkQuizRender();});nb.style.marginBottom='8px';
+  }
+  var sc=document.createElement('div');sc.style.cssText='font-size:13px;color:var(--text-secondary);';
+  sc.textContent='Score: '+PK.score+' of '+PK.tot+'   |   Streak: '+PK.streak+'   |   Best streak: '+PK.best;box.appendChild(sc);
+}
+function pkAnswer(n){
+  if(!PK.q||PK.pick>=0)return;
+  PK.pick=n;PK.tot++;
+  if(n===PK.q.answer){PK.score++;PK.streak++;if(PK.streak>PK.best)PK.best=PK.streak;}else PK.streak=0;
+  pkQuizRender();
+}
+function buildPK(){PK.ready=true;pkRender();}
 function showTab(){
   $('pE').style.display=TAB==='E'?'block':'none';
   $('pB').style.display=TAB==='B'?'block':'none';
   $('pT').style.display=TAB==='T'?'block':'none';
   $('pP').style.display=TAB==='P'?'block':'none';
+  $('pKY').style.display=TAB==='K'?'block':'none';
   if(TAB!=='T')tuStop();
   if(TAB==='P'){if(window.pracShow)pracShow();}else if(window.pracHide)pracHide();
   var t=$('tabs');t.innerHTML='';
@@ -848,6 +1007,7 @@ function showTab(){
   mkBtn(t,'Borrow',TAB==='B',function(){TAB='B';showTab();});
   mkBtn(t,'Practice',TAB==='P',function(){TAB='P';showTab();});
   mkBtn(t,'Tools',TAB==='T',function(){TAB='T';showTab();});
+  mkBtn(t,'Partners',TAB==='K',function(){TAB='K';showTab();});
 }
 function hook(btn,box,state,a){$(btn).addEventListener('click',function(){state.how=!state.how;$(box).style.display=state.how?'block':'none';$(btn).textContent=state.how?'Hide explanation':a;});}
 hook('e_howb','e_how',E,'How this works');hook('b_howb','b_how',B,'How borrowing works');
@@ -895,7 +1055,7 @@ function pick(i){
     ivN=keys[iv].m;vN=keys[v].m;if(i===7)ivN='Ebm';if(i===6)vN='A#m';
     $('sub').textContent='iv is '+ivN+' (left), v is '+vN+' (right), relative major is '+d.k;
   }
-  renderHome();renderE();renderB();updateTools();
+  renderHome();renderE();renderB();updateTools();pkSync(i);
 }
 /* ================= multi-instrument layer ================= */
 var INSTS=[
@@ -1217,7 +1377,7 @@ function playChordPC(pc,q,t,dur){
   var R=52+((pc-4+12)%12),th=q==='maj'?4:3,fi=q==='dim'?6:7;
   sched(R-12,t,dur);[0,th,fi].forEach(function(x,k3){sched(R+x,t+0.02*(k3+1),dur);});
 }
-applyInst();buildTools();showTab();renderInst();pick(1);sfSet();sfLoad(sfName());
+applyInst();buildTools();buildPK();showTab();renderInst();pick(1);sfSet();sfLoad(sfName());
 </script>
 <script>
 /* ================= Practice tab: fretboard quiz (pause, timed rounds) + pentatonic positions ================= */
