@@ -24,6 +24,7 @@ var ctx = {};
 vm.createContext(ctx);
 vm.runInContext(parts.join('\n') + '\nthis.api={keys:keys,SONGS:SONGS,sgTokens:sgTokens,sgSearch:sgSearch,sgKeyIdx:sgKeyIdx,sgKeyLabel:sgKeyLabel,sgChord:sgChord,sgChords:sgChords,sgTranspose:sgTranspose,sgSemiTo:sgSemiTo,sgCapo:sgCapo,sgMbUrl:sgMbUrl,sgRank:sgRank,sgFmtLen:sgFmtLen,sgWikiUrl:sgWikiUrl,sgWikiPick:sgWikiPick,pcOf:pcOf};', ctx);
 var A = ctx.api;
+A.KEYED = A.SONGS.filter(function (s) { return s.key; });
 
 var passed = 0, failed = 0;
 function test(name, fn) {
@@ -41,7 +42,7 @@ function titles(list) { return list.map(function (s) { return s.t; }).join(' | '
 console.log('Song data');
 test('there are songs, each with the required fields', function () {
   assert.ok(A.SONGS.length >= 10);
-  A.SONGS.forEach(function (s) {
+  A.KEYED.forEach(function (s) {
     ['t', 'a', 'key', 'mode'].forEach(function (f) { assert.ok(s[f], s.t + ' is missing ' + f); });
     assert.ok(s.y > 1900 && s.y < 2100, s.t + ' has a bad year');
     assert.ok(s.secs && s.secs.length && s.secs.every(function (x) { return x.n && x.p && x.p.length; }), s.t + ' has bad sections');
@@ -52,12 +53,38 @@ test('titles are unique', function () {
   A.SONGS.forEach(function (s) { assert.ok(!seen[s.t], 'duplicate ' + s.t); seen[s.t] = 1; });
 });
 test('every song key exists on the circle of fifths', function () {
-  A.SONGS.forEach(function (s) { assert.ok(A.sgKeyIdx(s) >= 0, s.t + ' key ' + s.key + ' ' + s.mode + ' not found'); });
+  A.KEYED.forEach(function (s) { assert.ok(A.sgKeyIdx(s) >= 0, s.t + ' key ' + s.key + ' ' + s.mode + ' not found'); });
 });
 test('every roman numeral in every song parses', function () {
-  A.SONGS.forEach(function (s) {
+  A.KEYED.forEach(function (s) {
     s.secs.forEach(function (sec) { sec.p.forEach(function (r) { assert.ok(A.sgChord(s, r), s.t + ': cannot parse ' + r); }); });
   });
+});
+
+test('songs without a confirmed key say so, have no chords, and still search and transpose safely', function () {
+  var pend = A.SONGS.filter(function (s) { return !s.key; });
+  assert.ok(pend.length >= 10);
+  pend.forEach(function (s) {
+    assert.ok(s.t && s.a && s.pending, s.t + ' needs t, a, pending');
+    assert.strictEqual(A.sgChords(s).length, 0);
+    assert.strictEqual(A.sgTranspose(s, 3), s);
+    assert.strictEqual(A.sgKeyLabel(s), '');
+  });
+});
+test('John Mayer album searches find tracks by album and artist', function () {
+  function has(q, t) { assert.ok(A.sgSearch(q).some(function (x) { return x.t === t; }), q + ' should find ' + t); }
+  has('john mayer gravity', 'Gravity');
+  has('try trio vultures', 'Vultures');
+  has('where the light is neon', 'Neon');
+  has('mayer slow dancing', 'Slow Dancing in a Burning Room');
+  has('john mayer trio', 'Who Did You Think I Was');
+  assert.strictEqual(A.sgSearch('where the light is').length >= 15, true);
+});
+test('sus chords parse and spell correctly', function () {
+  var d = { key: 'D', mode: 'maj' };
+  assert.strictEqual(A.sgChord(d, 'Vsus4'), 'Asus4');
+  assert.strictEqual(A.sgChord(d, 'Isus2'), 'Dsus2');
+  assert.strictEqual(A.sgChord({ key: 'A', mode: 'maj' }, 'bVImaj7'), 'Fmaj7');
 });
 
 console.log('\nChords, checked against hand-written truth');
@@ -72,16 +99,24 @@ var TRUTH = {
   'La Bamba': 'C F G',
   'Johnny B. Goode': 'Bb Bb Bb Bb Eb Eb Bb Bb F Eb Bb Bb',
   'Wonderful Tonight': 'G D C D',
-  'Louie Louie': 'A D Em D'
+  'Louie Louie': 'A D Em D',
+  'Gravity': 'G C Am7 D7 Bb Ebmaj7 D7',
+  'Slow Dancing in a Burning Room': 'C#m A E',
+  'Waiting on the World to Change': 'D Bm G D A Bm G D',
+  'Daughters': 'Bm7 Em7 Asus4 D',
+  'Neon': 'Cm Eb Fm Ab Bb Fm Bb Cm',
+  'Stop This Train': 'D G Em A',
+  'Why Georgia': 'G D C Em F C G',
+  'Belief': 'Dm7 Gm7 C Dm7 Gm7 C F Bb Dm7 Bb Gm7 C'
 };
 Object.keys(TRUTH).forEach(function (t) {
   test(t, function () { assert.ok(find(t), 'song missing'); assert.strictEqual(flat(find(t)), TRUTH[t]); });
 });
 test('every song in the list has a truth entry (so nothing ships unchecked)', function () {
-  A.SONGS.forEach(function (s) { assert.ok(TRUTH[s.t], s.t + ' has no truth entry'); });
+  A.KEYED.forEach(function (s) { assert.ok(TRUTH[s.t], s.t + ' has no truth entry'); });
 });
 test('plain triads agree with the key chart already used by the app', function () {
-  A.SONGS.forEach(function (s) {
+  A.KEYED.forEach(function (s) {
     var i = A.sgKeyIdx(s), diat = A.keys[i].c.split(' ');
     var order = s.mode === 'min' ? [5, 6, 0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 5, 6];
     s.secs.forEach(function (sec) {
@@ -122,7 +157,7 @@ test('borrowed chords are spelled from the scale degree, in every kind of key', 
   assert.strictEqual(A.sgChord(k('C'), '#IV\u00b0'), 'F#dim');
   assert.strictEqual(A.sgChord(k('Bb'), 'bVII'), 'Ab');
   assert.strictEqual(A.sgChord(k('Bb'), 'bIII'), 'Db');
-  assert.strictEqual(A.sgChord(k('Db'), 'bVII'), 'Cb');
+  assert.strictEqual(A.sgChord(k('Db'), 'bVII'), 'B');
   assert.strictEqual(A.sgChord(k('Db'), 'bVI'), 'A', 'a double flat falls back to the plain name');
   assert.strictEqual(A.sgChord(k('A'), 'bVII'), 'G');
   assert.strictEqual(A.sgChord(k('A'), 'bVI'), 'F');
@@ -172,27 +207,27 @@ test('Crossroads keeps its seventh chords when transposed to E: E7 A7 B7', funct
   assert.strictEqual(flat(A.sgTranspose(s, A.sgSemiTo(s, 'E'))), 'E7 A7 B7');
 });
 test('transposing by 0 or 12 changes nothing', function () {
-  A.SONGS.forEach(function (s) {
+  A.KEYED.forEach(function (s) {
     assert.strictEqual(flat(A.sgTranspose(s, 0)), flat(s));
     assert.strictEqual(flat(A.sgTranspose(s, 12)), flat(s));
     assert.strictEqual(flat(A.sgTranspose(s, -12)), flat(s));
   });
 });
 test('every song in all 12 keys lands on a real key, with no double accidentals or E#/B#/Cb/Fb', function () {
-  A.SONGS.forEach(function (s) {
+  A.KEYED.forEach(function (s) {
     for (var n = 0; n < 12; n++) {
       var t = A.sgTranspose(s, n);
       assert.ok(A.sgKeyIdx(t) >= 0, s.t + ' +' + n + ' has no key');
       assert.strictEqual(A.pcOf(t.key), (A.pcOf(s.key) + n) % 12, s.t + ' +' + n + ' wrong pitch class');
       flat(t).split(' ').forEach(function (c) {
-        assert.ok(/^[A-G](#|b)?(m|m7|7|maj7|dim)?$/.test(c), s.t + ' +' + n + ' odd chord ' + c);
+        assert.ok(/^[A-G](#|b)?(m|m7|7|maj7|dim|sus4|sus2)?$/.test(c), s.t + ' +' + n + ' odd chord ' + c);
         assert.ok(!/^(E#|B#|Cb|Fb)/.test(c), s.t + ' +' + n + ' bad spelling ' + c);
       });
     }
   });
 });
 test('transposing then transposing back restores the chords', function () {
-  A.SONGS.forEach(function (s) {
+  A.KEYED.forEach(function (s) {
     for (var n = 1; n < 12; n++) {
       var up = A.sgTranspose(s, n), back = A.sgTranspose(up, 12 - n);
       assert.strictEqual(flat(back), flat(s), s.t + ' round trip +' + n);
