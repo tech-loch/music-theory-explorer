@@ -98,6 +98,7 @@ button:active{transform:scale(0.98);}
 </div>
 <div id="pT" style="display:none;"></div>
 <div id="pKY" style="display:none;"></div>
+<div id="pSG" style="display:none;"></div>
 <div id="pP" style="display:none;"><div id="pQ"></div><div id="pPT"></div><div id="pBK"></div><div id="pRP"></div></div>
 </div>
 <script>
@@ -994,12 +995,280 @@ function pkAnswer(n){
   pkQuizRender();
 }
 function buildPK(){PK.ready=true;pkRender();}
+/* SG:BEGIN pure logic for song search. Needs keys, MAJ, SHARPS, FLATS, FLATKEYS, pcOf. No DOM, no network. */
+var SG_DEG={I:0,II:1,III:2,IV:3,V:4,VI:5,VII:6};
+/* Keys and chords were checked against published charts and sheet-music listings. Romans are relative to the major scale built on the song's tonic. */
+var SONGS=[
+{t:"Crossroads",a:"Cream (Eric Clapton)",y:1968,aka:["eric clapton","cream","robert johnson","cross road blues","wheels of fire"],key:"A",mode:"maj",
+ secs:[{n:"Chords used",p:["I7","IV7","V7"]}],
+ note:"A blues in A built on A7, D7 and E7. Cream's live version rewrites Robert Johnson's Cross Road Blues and does not follow a strict 12-bar form.",mb:"crossroads cream",wp:"Cross Road Blues"},
+{t:"Dixie Chicken",a:"Little Feat",y:1973,aka:["little feat","lowell george"],key:"A",mode:"maj",
+ secs:[{n:"Chords used",p:["I","IV","V"]}],
+ note:"Built on A, D and E. Charts differ by version, and some add chords such as Bm."},
+{t:"Stand By Me",a:"Ben E. King",y:1961,aka:["ben e king"],key:"A",mode:"maj",
+ secs:[{n:"Main loop",p:["I","vi","IV","V"]}],
+ note:"This loop is called the 50s progression. With a capo on fret 2 you can play it with G, Em, C and D shapes."},
+{t:"Let It Be",a:"The Beatles",y:1970,aka:["beatles"],key:"C",mode:"maj",
+ secs:[{n:"Opening line",p:["I","V","vi","IV"]},{n:"Second line",p:["I","V","IV","I"]},{n:"Chorus",p:["vi","V","IV","I"]}],
+ note:"Opens with I, V, vi, IV, one of the most common progressions in pop."},
+{t:"Sweet Home Alabama",a:"Lynyrd Skynyrd",y:1974,aka:["skynyrd","second helping"],key:"G",mode:"maj",
+ secs:[{n:"Verse and chorus",p:["V","IV","I"]}],
+ note:"Starts on the V chord (D). Some analyses hear it as D Mixolydian instead of G major."},
+{t:"Knockin' on Heaven's Door",a:"Bob Dylan",y:1973,aka:["knocking on heavens door","knockin on heavens door","guns n roses"],key:"G",mode:"maj",
+ secs:[{n:"Line 1",p:["I","V","ii"]},{n:"Line 2",p:["I","V","IV"]}],
+ note:"Often played with Am7 in place of Am."},
+{t:"Wild Thing",a:"The Troggs",y:1966,aka:["troggs"],key:"A",mode:"maj",
+ secs:[{n:"Main loop",p:["I","IV","V","IV"]}],
+ note:"Three chords: A, D and E."},
+{t:"La Bamba",a:"Ritchie Valens",y:1958,aka:["richie valens","los lobos"],key:"C",mode:"maj",
+ secs:[{n:"Main loop",p:["I","IV","V"]}],
+ note:"Three chords: C, F and G. Some charts use G7."},
+{t:"Johnny B. Goode",a:"Chuck Berry",y:1958,aka:["chuck berry"],key:"Bb",mode:"maj",
+ secs:[{n:"12-bar blues",p:["I","I","I","I","IV","IV","I","I","V","IV","I","I"]}],
+ note:"A 12-bar blues in B flat using Bb, Eb and F."},
+{t:"Wonderful Tonight",a:"Eric Clapton",y:1977,aka:["slowhand"],key:"G",mode:"maj",
+ secs:[{n:"Verse",p:["I","V","IV","V"]}],
+ note:"Charts use G, D, C and D, often with D/F# as a passing chord and Em in the bridge."},
+{t:"Louie Louie",a:"The Kingsmen",y:1963,aka:["kingsmen","richard berry"],key:"A",mode:"maj",
+ secs:[{n:"Main loop",p:["I","IV","v","IV"]}],
+ note:"A, D and Em. The minor v chord gives it a Mixolydian sound."}
+];
+function sgTokens(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/^ +| +$/g,'').split(' ').filter(function(t){return t.length>0;});}
+function sgHasPrefix(toks,w){for(var i=0;i<toks.length;i++)if(toks[i].indexOf(w)===0)return true;return false;}
+function sgSearch(query,list){
+  var q=sgTokens(query),out=[];if(!q.length)return [];
+  (list||SONGS).forEach(function(s,idx){
+    var tt=sgTokens(s.t),at=sgTokens(s.a),kt=sgTokens((s.aka||[]).join(' ')),score=0,ok=true;
+    q.forEach(function(w){
+      var hit=sgHasPrefix(tt,w)?3:sgHasPrefix(at,w)?2:sgHasPrefix(kt,w)?1:0;
+      if(!hit)ok=false;score+=hit;
+    });
+    if(ok)out.push({s:s,score:score,i:idx});
+  });
+  out.sort(function(a,b){return b.score-a.score||a.i-b.i;});
+  return out.map(function(o){return o.s;});
+}
+function sgKeyIdx(song){
+  for(var i=0;i<keys.length;i++){
+    if(song.mode==='min'?keys[i].m===song.key+'m':keys[i].k===song.key)return i;
+  }
+  return -1;
+}
+function sgKeyLabel(song){return song.key+(song.mode==='min'?' minor':' major');}
+/* Spell a chord root the way a musician would: the letter comes from the scale degree, the accidental from the pitch.
+   Double accidentals fall back to the plain enharmonic name. */
+function sgRootName(song,deg,shift){
+  var tonic=pcOf(song.key),tl=song.key.charAt(0),li=LET.indexOf(tl);
+  var letter=LET[(li+deg)%7],pc=((tonic+MAJ[deg]+shift)%12+12)%12;
+  var d=pc-PCL[letter];if(d>6)d-=12;if(d<-6)d+=12;
+  if(d===0)return letter;if(d===1)return letter+'#';if(d===-1)return letter+'b';
+  return (d<0?FLATS:SHARPS)[pc];
+}
+function sgChord(song,roman){
+  var m=String(roman).match(/^([b#]?)(VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)(\u00b0|dim|maj7|m7|7)?$/);
+  if(!m)return null;
+  var up=m[2]===m[2].toUpperCase(),deg=SG_DEG[m[2].toUpperCase()];
+  var shift=m[1]==='b'?-1:m[1]==='#'?1:0,suf=m[3]||'';
+  var q=(suf==='\u00b0'||suf==='dim')?'dim':suf==='maj7'?'maj7':suf==='m7'?'m7':suf==='7'?(up?'7':'m7'):(up?'':'m');
+  return sgRootName(song,deg,shift)+q;
+}
+/* Transposing: semi is semitones up (0 to 11). Returns a copy of the song in the new key, so every other helper works unchanged. */
+function sgTranspose(song,semi){
+  var s=((semi%12)+12)%12,np=(pcOf(song.key)+s)%12,out={},k;
+  for(k in song)if(Object.prototype.hasOwnProperty.call(song,k))out[k]=song[k];
+  for(var i=0;i<keys.length;i++){
+    var nm=song.mode==='min'?keys[i].m.slice(0,-1):keys[i].k;
+    if(pcOf(nm)===np){out.key=nm;break;}
+  }
+  return out;
+}
+function sgSemiTo(song,keyName){return (pcOf(keyName)-pcOf(song.key)+12)%12;}
+/* Capo fret that lets you keep the original chord shapes while sounding in the transposed key. */
+function sgCapo(semi){var s=((semi%12)+12)%12;return s>=1&&s<=9?s:0;}
+function sgChords(song){
+  return song.secs.map(function(sec){
+    return {n:sec.n,chords:sec.p.map(function(r){return {r:r,c:sgChord(song,r)};})};
+  });
+}
+/* ---- online lookup helpers (pure; the network call itself lives in the screen code) ---- */
+function sgMbUrl(query){
+  var t=sgTokens(query).join(' ');
+  var q='recording:('+t+') OR artist:('+t+')';
+  return 'https://musicbrainz.org/ws/2/recording?query='+encodeURIComponent(q)+'&limit=50&fmt=json';
+}
+function sgArtistOf(r){
+  return (r['artist-credit']||[]).map(function(c){return (c.name||(c.artist&&c.artist.name)||'')+(c.joinphrase||'');}).join('');
+}
+function sgFmtLen(ms){
+  if(!ms||ms<0)return '';
+  var s=Math.round(ms/1000),m=Math.floor(s/60),r=s%60;
+  return m+':'+(r<10?'0':'')+r;
+}
+function sgRank(query,recs){
+  var q=sgTokens(query),seen={},out=[];
+  (recs||[]).forEach(function(r,idx){
+    if(!r||!r.title)return;
+    var art=sgArtistOf(r),tt=sgTokens(r.title),at=sgTokens(art),hits=0,extra=0;
+    q.forEach(function(w){if(sgHasPrefix(tt,w)||sgHasPrefix(at,w))hits++;});
+    if(!hits)return;
+    tt.forEach(function(w){var ok=false;q.forEach(function(x){if(w.indexOf(x)===0)ok=true;});if(!ok)extra++;});
+    var rel=(r.releases&&r.releases[0])||null;
+    out.push({id:r.id||'',title:r.title,artist:art,year:String(r['first-release-date']||'').slice(0,4),album:rel&&rel.title?rel.title:'',len:r.length||0,hits:hits,extra:extra,score:r.score||0,idx:idx});
+  });
+  out.sort(function(a,b){
+    if(b.hits!==a.hits)return b.hits-a.hits;
+    if(a.extra!==b.extra)return a.extra-b.extra;
+    if(b.score!==a.score)return b.score-a.score;
+    var ay=a.year||'9999',by=b.year||'9999';
+    return ay<by?-1:ay>by?1:a.idx-b.idx;
+  });
+  var res=[];
+  out.forEach(function(o){
+    var k=sgTokens(o.title).join(' ')+'|'+sgTokens(o.artist).join(' ');
+    if(seen[k])return;seen[k]=true;res.push(o);
+  });
+  return res.slice(0,5);
+}
+function sgWikiUrl(q){
+  return 'https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(q)+'&gsrlimit=1&prop=extracts%7Cinfo&exintro=1&explaintext=1&exsentences=4&inprop=url&format=json&origin=*';
+}
+function sgWikiPick(j){
+  var pages=j&&j.query&&j.query.pages;if(!pages)return null;
+  for(var k in pages){
+    if(!Object.prototype.hasOwnProperty.call(pages,k))continue;
+    var p=pages[k];
+    if(p&&p.extract&&/^https:\/\/en\.wikipedia\.org\//.test(p.fullurl||''))return {title:p.title,extract:p.extract,url:p.fullurl};
+  }
+  return null;
+}
+/* SG:END */
+
+/* ---------- Songs: screen ---------- */
+var SGS={tok:0,semi:{}};
+function sgGet(url){
+  return new Promise(function(resolve,reject){
+    var ctl=window.AbortController?new AbortController():null,done=false;
+    var t=setTimeout(function(){if(done)return;done=true;if(ctl)ctl.abort();reject(new Error('timeout'));},9000);
+    fetch(url,ctl?{signal:ctl.signal}:{}).then(function(r){if(!r.ok)throw new Error('http '+r.status);return r.json();}).then(
+      function(j){if(done)return;done=true;clearTimeout(t);resolve(j);},
+      function(e){if(done)return;done=true;clearTimeout(t);reject(e);});
+  });
+}
+function sgOpen(song){
+  var i=sgKeyIdx(song);if(i<0)return;
+  HOME=song.mode==='min'?'min':'maj';B.mode=0;TAB='E';
+  pick(i);showTab();
+  try{window.scrollTo(0,0);}catch(e){}
+}
+function sgCard(parent,s){
+  var box=pkBox(parent,null);
+  function setSemi(n){SGS.semi[s.t]=((n%12)+12)%12;draw();}
+  function draw(){
+    box.innerHTML='';
+    var semi=SGS.semi[s.t]||0,t=sgTranspose(s,semi);
+    var h=document.createElement('div');h.textContent=s.t;h.style.cssText='font-size:17px;font-weight:500;';box.appendChild(h);
+    pkText(box,s.a+' \u00b7 '+s.y,true).style.marginBottom='6px';
+    var kl=pkText(box,'Key: '+sgKeyLabel(t)+(semi?'  (original: '+sgKeyLabel(s)+')':''),false);kl.style.fontWeight='500';
+    sgChords(t).forEach(function(sec){
+      var lb=pkText(box,sec.n,true);lb.style.cssText+='font-size:12px;margin:6px 0 4px;';
+      var g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:4px;';box.appendChild(g);
+      sec.chords.forEach(function(c){
+        var d=pkChip(g,c.c||'?',false,'padding:6px 0;font-size:16px;font-weight:500;');
+        var r=document.createElement('div');r.textContent=c.r;r.style.cssText='font-size:11px;font-weight:400;opacity:0.7;';d.appendChild(r);
+      });
+    });
+    if(s.note)pkText(box,s.note,true).style.marginTop='6px';
+    // transpose
+    var tl=pkText(box,'Transpose',true);tl.style.cssText+='font-size:12px;margin:8px 0 4px;';
+    var tg=document.createElement('div');tg.style.cssText='display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-bottom:6px;';box.appendChild(tg);
+    keys.forEach(function(k){
+      var nm=s.mode==='min'?k.m.slice(0,-1):k.k,label=s.mode==='min'?k.m:k.k;
+      var b=mkBtn(tg,label,nm===t.key,function(){setSemi(sgSemiTo(s,nm));});
+      b.style.padding='6px 0';b.setAttribute('aria-label','Transpose to '+label+(s.mode==='min'?' minor':' major'));
+    });
+    var sr=pkRow(box,6);
+    mkBtn(sr,'\u2212 half step',false,function(){setSemi(semi-1);});
+    mkBtn(sr,'+ half step',false,function(){setSemi(semi+1);});
+    if(semi)mkBtn(sr,'Original key',false,function(){setSemi(0);});
+    var cp=sgCapo(semi);
+    if(cp)pkText(box,'Guitar shortcut: keep the original chord shapes and put a capo on fret '+cp+'.',true);
+    var ob=mkBtn(box,'Open '+sgKeyLabel(t)+' on the circle of fifths',true,function(){sgOpen(t);});
+    ob.style.marginTop='4px';
+  }
+  draw();
+}
+function sgOnlineCard(parent,r,auto,song,tok){
+  var d=document.createElement('div');d.style.cssText='padding:10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface-2);margin-bottom:8px;';parent.appendChild(d);
+  var h=document.createElement('div');h.textContent=r.title;h.style.cssText='font-size:15px;font-weight:500;';d.appendChild(h);
+  var ln=[r.artist];if(r.year)ln.push(r.year);if(r.album)ln.push(r.album);if(r.len)ln.push(sgFmtLen(r.len));
+  var sub=document.createElement('div');sub.textContent=ln.join(' \u00b7 ');sub.style.cssText='font-size:13px;color:var(--text-secondary);margin-bottom:6px;';d.appendChild(sub);
+  var area=document.createElement('div');d.appendChild(area);
+  var btn=null;
+  function load(){
+    if(btn){btn.disabled=true;btn.textContent='Loading\u2026';}
+    var q=(auto&&song&&song.wp)?song.wp:r.title+' '+r.artist+' song';
+    sgGet(sgWikiUrl(q)).then(function(j){
+      if(tok!==SGS.tok)return;
+      var p=sgWikiPick(j);area.innerHTML='';
+      if(btn)btn.style.display='none';
+      if(!p){pkText(area,'No Wikipedia summary found for this one.',true);return;}
+      var tt=document.createElement('div');tt.textContent=p.title;tt.style.cssText='font-size:13px;font-weight:500;margin-bottom:4px;';area.appendChild(tt);
+      pkText(area,p.extract,false);
+      var a=document.createElement('a');a.href=p.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Read more on Wikipedia';a.style.cssText='font-size:13px;color:var(--text-accent);';area.appendChild(a);
+      var cr=document.createElement('div');cr.textContent='Summary from Wikipedia, CC BY-SA. It is the closest article match and may not be this exact recording.';cr.style.cssText='font-size:11px;color:var(--text-secondary);margin-top:4px;';area.appendChild(cr);
+    }).catch(function(){
+      if(tok!==SGS.tok)return;
+      if(btn){btn.disabled=false;btn.textContent='Try again';}
+      area.innerHTML='';pkText(area,'Could not load the Wikipedia summary. Check your connection.',true);
+    });
+  }
+  if(auto)load();else btn=mkBtn(d,'About this song',false,load);
+}
+function sgRun(q){
+  var res=$('sg_res');if(!res)return;
+  q=String(q||'').replace(/^\s+|\s+$/g,'');res.innerHTML='';
+  var tok=++SGS.tok;
+  if(!q){pkText(pkBox(res,'Nothing to search yet'),'Type a song title, an artist, or both.',true);return;}
+  var local=sgSearch(q);
+  local.forEach(function(s){sgCard(res,s);});
+  var on=pkBox(res,'Song info (online)'),body=document.createElement('div');on.appendChild(body);
+  if(!local.length)pkText(body,'This song is not in the built-in key and chords list yet, so only online details are shown.',true);
+  var wait=pkText(body,'Searching\u2026',true);
+  var mbq=local.length?(local[0].mb||local[0].t+' '+local[0].a.replace(/\s*\(.*\)/,'')):q;
+  sgGet(sgMbUrl(mbq)).then(function(j){
+    if(tok!==SGS.tok)return;
+    wait.parentNode.removeChild(wait);
+    var list=sgRank(mbq,(j&&j.recordings)||[]);
+    if(!list.length){pkText(body,'No matches found online for "'+q+'".',true);return;}
+    list.forEach(function(r,i){sgOnlineCard(body,r,i===0,local.length?local[0]:null,tok);});
+  }).catch(function(){
+    if(tok!==SGS.tok)return;
+    wait.textContent='Could not reach the music database. Online details need an internet connection. Key and chords for built-in songs still work.';
+  });
+}
+function buildSG(){
+  var root=$('pSG');if(!root)return;root.innerHTML='';
+  var c=pkBox(root,'Song search');
+  pkText(c,'Find a song to see its key and chords, transpose it, and open its key on the circle of fifths. Song details come from MusicBrainz and Wikipedia, so that part needs internet. Your search text is sent to those two sites.',true);
+  var row=document.createElement('div');row.style.cssText='display:flex;gap:6px;margin-bottom:8px;';c.appendChild(row);
+  var inp=document.createElement('input');inp.id='sg_in';inp.type='search';inp.placeholder='Song and artist, e.g. Crossroads Eric Clapton';
+  inp.setAttribute('aria-label','Search for a song');inp.setAttribute('autocomplete','off');inp.setAttribute('autocapitalize','none');inp.setAttribute('enterkeyhint','search');
+  inp.style.cssText='flex:1;min-width:0;font:inherit;font-size:16px;padding:8px 10px;border-radius:var(--radius);border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text-primary);';
+  row.appendChild(inp);
+  var go=mkBtn(row,'Search',true,function(){sgRun(inp.value);});go.style.fontSize='15px';
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();inp.blur();sgRun(inp.value);}});
+  pkText(c,'Built-in songs with key and chords:',true).style.marginBottom='4px';
+  var chips=pkRow(c);
+  SONGS.forEach(function(s){mkBtn(chips,s.t,false,function(){inp.value=s.t+' '+s.a.replace(/\s*\(.*\)/,'');sgRun(inp.value);});});
+  var res=document.createElement('div');res.id='sg_res';root.appendChild(res);
+}
 function showTab(){
   $('pE').style.display=TAB==='E'?'block':'none';
   $('pB').style.display=TAB==='B'?'block':'none';
   $('pT').style.display=TAB==='T'?'block':'none';
   $('pP').style.display=TAB==='P'?'block':'none';
   $('pKY').style.display=TAB==='K'?'block':'none';
+  $('pSG').style.display=TAB==='S'?'block':'none';
   if(TAB!=='T')tuStop();
   if(TAB==='P'){if(window.pracShow)pracShow();}else if(window.pracHide)pracHide();
   var t=$('tabs');t.innerHTML='';
@@ -1008,6 +1277,7 @@ function showTab(){
   mkBtn(t,'Practice',TAB==='P',function(){TAB='P';showTab();});
   mkBtn(t,'Tools',TAB==='T',function(){TAB='T';showTab();});
   mkBtn(t,'Partners',TAB==='K',function(){TAB='K';showTab();});
+  mkBtn(t,'Songs',TAB==='S',function(){TAB='S';showTab();});
 }
 function hook(btn,box,state,a){$(btn).addEventListener('click',function(){state.how=!state.how;$(box).style.display=state.how?'block':'none';$(btn).textContent=state.how?'Hide explanation':a;});}
 hook('e_howb','e_how',E,'How this works');hook('b_howb','b_how',B,'How borrowing works');
@@ -1377,7 +1647,7 @@ function playChordPC(pc,q,t,dur){
   var R=52+((pc-4+12)%12),th=q==='maj'?4:3,fi=q==='dim'?6:7;
   sched(R-12,t,dur);[0,th,fi].forEach(function(x,k3){sched(R+x,t+0.02*(k3+1),dur);});
 }
-applyInst();buildTools();buildPK();showTab();renderInst();pick(1);sfSet();sfLoad(sfName());
+applyInst();buildTools();buildPK();buildSG();showTab();renderInst();pick(1);sfSet();sfLoad(sfName());
 </script>
 <script>
 /* ================= Practice tab: fretboard quiz (pause, timed rounds) + pentatonic positions ================= */
