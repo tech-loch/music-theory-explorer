@@ -47,6 +47,8 @@ button:active{transform:scale(0.98);}
 <div id="home" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:14px;"></div>
 <div id="tabs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;margin-bottom:14px;"></div>
 
+<div id="pST" style="display:none;"></div>
+
 <div id="pE">
   <div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Scale notes</div>
   <div id="e_notes" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:14px;"></div>
@@ -837,7 +839,7 @@ function tuStop(){
   var g=$('t_go');if(g)g.textContent='Start tuner';
   if($('t_note'))tuShow(null);
 }
-function updateTools(){if(window.pracRefresh)pracRefresh();if(!TREADY)return;etReset();etInfo();}
+function updateTools(){if(window.studyRefresh)studyRefresh();if(window.pracRefresh)pracRefresh();if(!TREADY)return;etReset();etInfo();}
 /* PK:BEGIN pure logic for Partner Keys. Needs PCL, LET, MAJ, pcOf, spellStrict. No DOM. */
 var PK_LETTERS=['C','D','E','F','G','A','B'];
 var PK_PAIRS={C:['Cb','C#'],D:['Db'],E:['Eb'],F:['F#'],G:['Gb'],A:['Ab'],B:['Bb']};
@@ -1321,9 +1323,14 @@ function showTab(){
   $('pP').style.display=TAB==='P'?'block':'none';
   $('pKY').style.display=TAB==='K'?'block':'none';
   $('pSG').style.display=TAB==='S'?'block':'none';
+  $('pST').style.display=TAB==='ST'?'block':'none';
+  var hd=['cof','sub','home'];hd.forEach(function(id){$(id).style.display=TAB==='ST'?'none':(id==='home'?'grid':'block');});
+  $('home').previousElementSibling.style.display=$('app').querySelector('.lead').style.display=TAB==='ST'?'none':'block';
+  if(TAB==='ST'){if(window.studyShow)studyShow();}else if(window.studyHide)studyHide();
   if(TAB!=='T')tuStop();
   if(TAB==='P'){if(window.pracShow)pracShow();}else if(window.pracHide)pracHide();
   var t=$('tabs');t.innerHTML='';
+  mkBtn(t,'Study',TAB==='ST',function(){TAB='ST';showTab();});
   mkBtn(t,'Explore',TAB==='E',function(){TAB='E';showTab();});
   mkBtn(t,'Borrow',TAB==='B',function(){TAB='B';showTab();});
   mkBtn(t,'Practice',TAB==='P',function(){TAB='P';showTab();});
@@ -2258,6 +2265,403 @@ window.pracRefresh=function(){
   rPent();rBK();rRamp();
 };
 window.pracRefresh();
+})();
+</script>
+<script>
+/* ================= Study tab: course, drills, daily plan, progress ================= */
+(function(){
+/* ST:BEGIN pure theory logic. No DOM. */
+var L=['C','D','E','F','G','A','B'],LP=[0,2,4,5,7,9,11];
+function note(s){var a=0;for(var i=1;i<s.length;i++)a+=s[i]==='#'?1:-1;return {l:L.indexOf(s[0]),a:a};}
+function nm(n){var s=L[n.l],i;for(i=0;i<n.a;i++)s+='#';for(i=0;i>n.a;i--)s+='b';return s;}
+function pc(s){var n=note(s);return ((LP[n.l]+n.a)%12+12)%12;}
+/* move up by `steps` letter names and `semi` half steps, keeping correct spelling */
+function up(root,steps,semi){
+  var r=note(root),l=(r.l+steps)%7,a=((pc(root)+semi-LP[l])%12+18)%12-6;
+  return nm({l:l,a:a});
+}
+function build(root,form){return form.map(function(f){return up(root,f[0],f[1]);});}
+var F={
+  maj:[[0,0],[2,4],[4,7]],min:[[0,0],[2,3],[4,7]],dim:[[0,0],[2,3],[4,6]],aug:[[0,0],[2,4],[4,8]],
+  maj7:[[0,0],[2,4],[4,7],[6,11]],dom7:[[0,0],[2,4],[4,7],[6,10]],m7:[[0,0],[2,3],[4,7],[6,10]],m7b5:[[0,0],[2,3],[4,6],[6,10]],
+  major:[[0,0],[1,2],[2,4],[3,5],[4,7],[5,9],[6,11]],
+  minor:[[0,0],[1,2],[2,3],[3,5],[4,7],[5,8],[6,10]],
+  minpent:[[0,0],[2,3],[3,5],[4,7],[6,10]],
+  majpent:[[0,0],[1,2],[2,4],[4,7],[5,9]],
+  blues:[[0,0],[2,3],[3,5],[4,6],[4,7],[6,10]],
+  dorian:[[0,0],[1,2],[2,3],[3,5],[4,7],[5,9],[6,10]],
+  phrygian:[[0,0],[1,1],[2,3],[3,5],[4,7],[5,8],[6,10]],
+  lydian:[[0,0],[1,2],[2,4],[3,6],[4,7],[5,9],[6,11]],
+  mixolydian:[[0,0],[1,2],[2,4],[3,5],[4,7],[5,9],[6,10]],
+  locrian:[[0,0],[1,1],[2,3],[3,5],[4,6],[5,8],[6,10]]
+};
+var INTS=[['minor 2nd',1,1],['major 2nd',1,2],['minor 3rd',2,3],['major 3rd',2,4],['perfect 4th',3,5],['augmented 4th',3,6],['diminished 5th',4,6],['perfect 5th',4,7],['minor 6th',5,8],['major 6th',5,9],['minor 7th',6,10],['major 7th',6,11]];
+var ROOTS=['C','G','D','A','E','F','Bb','Eb','Ab','B','F#','Db'];
+var MAJKEYS=[['C',0],['G',1],['D',2],['A',3],['E',4],['B',5],['F#',6],['F',-1],['Bb',-2],['Eb',-3],['Ab',-4],['Db',-5]];
+var QNAME={maj:'major',min:'minor',dim:'diminished',aug:'augmented',maj7:'major 7th',dom7:'dominant 7th',m7:'minor 7th',m7b5:'minor 7 flat 5'};
+var SUF={maj:'',min:'m',dim:'dim',aug:'aug',maj7:'maj7',dom7:'7',m7:'m7',m7b5:'m7b5'};
+var DIAT=['maj','min','min','maj','maj','min','dim'],ROM=['I','ii','iii','IV','V','vi','vii°'];
+function pick(a,r){return a[Math.floor(r()*a.length)];}
+function shuffle(a,r){for(var i=a.length-1;i>0;i--){var j=Math.floor(r()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function ok(list){return list.every(function(n){return n.length<=2;});}
+/* pick a root whose spelling needs no double sharps or flats */
+function rootFor(forms,r){var x;do{x=pick(ROOTS,r);}while(![].concat(forms).every(function(f){return ok(build(x,F[f]));}));return x;}
+/* four choices: the answer plus distinct wrong ones from pool */
+function opts(ans,pool,r){
+  var out=[ans];shuffle(pool.slice(),r).forEach(function(x){if(out.length<4&&out.indexOf(x)<0)out.push(x);});
+  return shuffle(out,r);
+}
+function mk(id,q,ans,pool,why,r){return {id:id,q:q,a:ans,o:opts(ans,pool,r),why:why};}
+function names(){return ['C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B'];}
+/* wrong answers for "which note": only other pitches, so an enharmonic twin is never offered as wrong */
+function otherNotes(a){return names().filter(function(n){return pc(n)!==pc(a);});}
+function sig(n){return n===0?'no sharps or flats':Math.abs(n)+(n>0?' sharp':' flat')+(Math.abs(n)>1?'s':'');}
+
+var GEN={
+  steps:function(r){
+    var s=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],i=Math.floor(r()*12),n=1+Math.floor(r()*7),a=s[(i+n)%12];
+    return mk('steps:'+n,n+' fret'+(n>1?'s':'')+' (half steps) above '+s[i]+' is…',a,s,'Count up one fret at a time. E to F and B to C have no sharp between them.',r);
+  },
+  interval:function(r){
+    var it,root,top;do{it=pick(INTS,r);root=pick(ROOTS,r);top=up(root,it[1],it[2]);}while(top.length>2);
+    return mk('interval:'+it[0],'Interval from '+root+' up to '+top+'?',it[0],INTS.map(function(x){return x[0];}).filter(function(x){var o=INTS.filter(function(y){return y[0]===x;})[0];return o[2]!==it[2];}),
+      'Letter names give the number, half steps give the quality: '+it[2]+' half steps.',r);
+  },
+  scale:function(r){
+    var k=rootFor('major',r),s=build(k,F.major),d=1+Math.floor(r()*6);
+    return mk('scale:'+k,'Note number '+(d+1)+' of the '+k+' major scale?',s[d],otherNotes(s[d]),k+' major: '+s.join(' '),r);
+  },
+  keysig:function(r){
+    var k=pick(MAJKEYS,r),m=up(k[0],5,9);
+    if(r()<0.5)return mk('keysig:'+k[0],'Key signature of '+k[0]+' major?',sig(k[1]),MAJKEYS.map(function(x){return sig(x[1]);}),k[0]+' major and '+m+' minor share '+sig(k[1])+'.',r);
+    return mk('keysig:'+k[0],'Which major key has '+sig(k[1])+'?',k[0],MAJKEYS.map(function(x){return x[0];}),'Sharps: the key is a half step above the last sharp. Flats: the second-to-last flat.',r);
+  },
+  triad:function(r){
+    var q=pick(['maj','min','dim','aug'],r),x=rootFor(['maj','min','dim','aug'],r),a=build(x,F[q]).join(' ');
+    var pool=['maj','min','dim','aug'].map(function(k){return build(x,F[k]).join(' ');});
+    return mk('triad:'+q,'Notes in '+x+' '+QNAME[q]+'?',a,pool,'Major 1 3 5, minor 1 b3 5, diminished 1 b3 b5, augmented 1 3 #5.',r);
+  },
+  roman:function(r){
+    var k=rootFor('major',r),s=build(k,F.major),d=Math.floor(r()*7),ch=s[d]+SUF[DIAT[d]];
+    var all=s.map(function(n,i){return n+SUF[DIAT[i]];});
+    if(r()<0.5)return mk('roman:'+ROM[d],'The '+ROM[d]+' chord in '+k+' major?',ch,all,'Major keys run: major, minor, minor, major, major, minor, diminished.',r);
+    return mk('roman:'+ROM[d],ch+' is which chord in '+k+' major?',ROM[d],ROM,k+' major: '+all.join(' '),r);
+  },
+  minor:function(r){
+    var k=pick(MAJKEYS,r),rel=up(k[0],5,9);
+    if(r()<0.5)return mk('minor:rel','Relative minor of '+k[0]+' major?',rel+' minor',MAJKEYS.map(function(x){return up(x[0],5,9)+' minor';}),'It starts on the 6th note of the major scale.',r);
+    var s=build(rel,F.minor),d=pick([2,5,6],r);
+    return mk('minor:notes','The '+['','','b3','','','b6','b7'][d]+' of '+rel+' minor?',s[d],otherNotes(s[d]),rel+' natural minor: '+s.join(' '),r);
+  },
+  seventh:function(r){
+    var q=pick(['maj7','dom7','m7','m7b5'],r),x=rootFor(['maj7','dom7','m7','m7b5'],r),a=build(x,F[q]).join(' ');
+    var pool=['maj7','dom7','m7','m7b5'].map(function(k){return build(x,F[k]).join(' ');});
+    return mk('seventh:'+q,'Notes in '+x+SUF[q]+'?',a,pool,'maj7: 1 3 5 7. 7: 1 3 5 b7. m7: 1 b3 5 b7. m7b5: 1 b3 b5 b7.',r);
+  },
+  pent:function(r){
+    var f=pick(['minpent','majpent','blues'],r),x=rootFor(['minpent','majpent','blues','major','minor'],r),a=build(x,F[f]).join(' ');
+    var label={minpent:'minor pentatonic',majpent:'major pentatonic',blues:'blues scale'};
+    var pool=['minpent','majpent','blues'].map(function(k){return build(x,F[k]).join(' ');}).concat([build(x,F.major).slice(0,5).join(' '),build(x,F.minor).slice(0,5).join(' ')]);
+    return mk('pent:'+f,'Notes of '+x+' '+label[f]+'?',a,pool,'Minor pent 1 b3 4 5 b7. Major pent 1 2 3 5 6. Blues adds b5 to minor pent.',r);
+  },
+  target:function(r){
+    var q=pick(['maj','min','dom7','m7'],r),x=rootFor(q,r),t=build(x,F[q]),d=1+Math.floor(r()*(t.length-1));
+    var lab=(d===1?(q==='min'||q==='m7'?'b3':'3'):d===2?'5':'b7');
+    return mk('target:'+lab,'Soloing over '+x+SUF[q]+': which note is the '+lab+'?',t[d],otherNotes(t[d]),x+SUF[q]+' = '+t.join(' ')+'. Land on these when the chord changes.',r);
+  },
+  modes:function(r){
+    var ms=['dorian','phrygian','lydian','mixolydian','locrian'],m=pick(ms,r),x=rootFor(m,r),s=build(x,F[m]);
+    var hint={dorian:'minor with a natural 6',phrygian:'minor with a b2',lydian:'major with a #4',mixolydian:'major with a b7',locrian:'b2 and b5'};
+    return mk('modes:'+m,'Which mode of '+x+' is this: '+s.join(' ')+'?',m,ms.concat(['major','minor']),m+' is '+hint[m]+'.',r);
+  },
+  borrow:function(r){
+    var k=rootFor('minor',r),s=build(k,F.minor),p=pick([['iv',s[3]+'m'],['bIII',s[2]],['bVI',s[5]],['bVII',s[6]]],r);
+    var maj=build(k,F.major);
+    var pool=[s[3]+'m',s[2],s[5],s[6],maj[3],maj[4],maj[5]+'m',maj[1]+'m'];
+    return mk('borrow:'+p[0],'In '+k+' major, the borrowed '+p[0]+' chord is…',p[1],pool,'Borrowed from '+k+' minor: '+s.join(' '),r);
+  }
+};
+/* name a chord from pitch classes; returns every exact match */
+function nameChord(pcs){
+  var SH=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'],set=pcs.slice().sort(function(a,b){return a-b;}).join(),out=[];
+  var T={'':[0,4,7],'m':[0,3,7],'dim':[0,3,6],'aug':[0,4,8],'sus2':[0,2,7],'sus4':[0,5,7],'5':[0,7],'maj7':[0,4,7,11],'7':[0,4,7,10],'m7':[0,3,7,10],'m7b5':[0,3,6,10],'dim7':[0,3,6,9],'6':[0,4,7,9],'m6':[0,3,7,9],'add9':[0,2,4,7]};
+  for(var root=0;root<12;root++)for(var s in T){
+    if(T[s].map(function(i){return (root+i)%12;}).sort(function(a,b){return a-b;}).join()===set)out.push(SH[root]+s);
+  }
+  return out;
+}
+/* consecutive days ending today or yesterday */
+function streak(days,today){
+  function prev(d){var t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);}
+  var d=days[today]?today:prev(today),n=0;while(days[d]){n++;d=prev(d);}return n;
+}
+/* ST:END */
+
+var UNITS=[
+ ['steps','Notes and half steps','Twelve notes repeat. One fret is one half step. Every natural pair has a sharp between except E-F and B-C.','Say the notes up the A string, then check in Practice.'],
+ ['interval','Intervals','An interval is the distance between two notes. Count letters for the number (C to E is a 3rd), half steps for major, minor or perfect.','Play a root on the E string, then find its 3rd and 5th.'],
+ ['scale','The major scale','Whole, whole, half, whole, whole, whole, half. Every chord and mode is measured against it. Each letter appears once.','Play C, G and D major along one string.'],
+ ['keysig','Keys and the circle of fifths','Each step clockwise adds a sharp; each step counterclockwise adds a flat.','Tap round the circle in Explore and say each signature first.'],
+ ['triad','Triads','Stack two thirds. Major 1 3 5, minor 1 b3 5, diminished 1 b3 b5, augmented 1 3 #5.','Play each inversion on the top three strings.'],
+ ['roman','Chords in a key','Build a triad on each scale note: I ii iii IV V vi vii°. Numbers let you move a song to any key.','Play I IV V vi in G, then in A.'],
+ ['minor','Minor keys','The relative minor starts on the 6th of the major scale. Natural minor lowers 3, 6 and 7 compared with major.','Play A minor over an Am backing track.'],
+ ['seventh','Seventh chords','Add one more third: maj7, 7, m7, m7b5. The dominant 7 pulls hardest toward home.','Play Dm7 G7 Cmaj7 and listen to the 3rds and 7ths move.'],
+ ['pent','Pentatonic and blues','Minor pentatonic drops the 2 and 6. The blues scale adds a b5 as a passing note.','Connect positions 1 and 2 in one key.'],
+ ['target','Chord tones for solos','Solos sound intentional when phrases land on a note of the current chord, especially the 3rd.','Over a backing track, end every phrase on the 3rd.'],
+ ['modes','Modes','Same notes, different home. Learn each as major or minor with one or two changed notes.','Play A Dorian over Am and lean on the F#.'],
+ ['borrow','Borrowed chords','Take a chord from the parallel key: iv, bVI and bVII are the common ones in major.','Try I IV iv I in the Borrow tab.']
+];
+/* two units every week and a half or so; the fretboard work runs alongside */
+var WEEKS=[
+ ['Notes, E and A strings','steps','Pentatonic position 1'],['Intervals','interval','Position 2, connect 1-2'],
+ ['Major scale and keys','scale','Position 3'],['Triads on top three strings','triad','Position 4'],
+ ['Chords in a key','roman','Position 5'],['Minor keys and sevenths','seventh','All five in A minor'],
+ ['Chord-tone soloing','target','All five in a second key'],['Modes and borrowed chords','modes','Solo over a full progression']
+];
+
+var KEY='mte_study';
+var D={unit:{},item:{},days:{},done:{},week:0,caged:{},rhythm:0};
+try{var raw=JSON.parse(localStorage.getItem(KEY)||'null');if(raw&&typeof raw==='object')for(var k in D)if(raw[k]!==undefined)D[k]=raw[k];}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D));}catch(e){}}
+function today(){var d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10);}
+function mark(){D.days[today()]=1;}
+
+var V={view:'today',quiz:null,caged:null,rh:null,notes:[],msg:''};
+var root=document.getElementById('pST');
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function btn(a,label,on,v,extra){return '<button data-st="'+a+'"'+(v!==undefined?' data-v="'+esc(v)+'"':'')+' style="font-size:13px;padding:8px 10px;'+(on?'background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent);':'')+(extra||'')+'">'+esc(label)+'</button>';}
+function row(h){return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">'+h+'</div>';}
+function card(title,h){return '<div style="background:var(--bg-neutral);border-radius:12px;padding:12px;margin-bottom:12px;">'+(title?'<div style="font-weight:500;margin-bottom:6px;">'+title+'</div>':'')+h+'</div>';}
+function dim(t){return '<div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">'+t+'</div>';}
+function unitById(id){return UNITS.filter(function(u){return u[0]===id;})[0];}
+function acc(id){
+  var c=0,t=0;for(var k in D.item)if(k.indexOf(id+':')===0){c+=D.item[k][0];t+=D.item[k][1];}
+  return t?Math.round(100*c/t):null;
+}
+/* weakest started skill, else the first unit not passed */
+function focusUnit(){
+  var worst=null,w=101;UNITS.forEach(function(u){var a=acc(u[0]);if(a!==null&&a<85&&a<w){w=a;worst=u[0];}});
+  if(worst)return worst;
+  var n=UNITS.filter(function(u){return !(D.unit[u[0]]>=8);})[0];return n?n[0]:'target';
+}
+/* weighted toward items missed before: sample a few and keep the weakest */
+function nextQ(id){
+  var best=null,bw=-1;
+  for(var i=0;i<4;i++){
+    var q=GEN[id](Math.random);if(V.quiz&&V.quiz.q&&q.q===V.quiz.q.q)continue;
+    var s=D.item[q.id],w=(s?1-s[0]/s[1]:0.5)+Math.random()*0.6;
+    if(w>bw){bw=w;best=q;}
+  }
+  return best||GEN[id](Math.random);
+}
+function startQuiz(id){V.quiz={id:id,n:0,ok:0,q:null,sel:null};V.quiz.q=nextQ(id);V.view='quiz';render();root.scrollIntoView();}
+function answer(v){
+  var z=V.quiz;if(z.sel!==null)return;
+  z.sel=v;z.n++;var good=v===z.q.a;if(good)z.ok++;
+  var s=D.item[z.q.id]||[0,0];
+  /* keep a rolling window so old mistakes fade */
+  if(s[1]>=20){s=[s[0]/2,s[1]/2];}
+  D.item[z.q.id]=[s[0]+(good?1:0),s[1]+1];mark();
+  if(z.n===10)D.unit[z.id]=Math.max(D.unit[z.id]||0,z.ok);
+  save();render();
+}
+function vQuiz(){
+  var z=V.quiz,u=unitById(z.id),h='';
+  if(z.n===10&&z.sel===null){
+    return card(esc(u[1]),'<div style="font-size:18px;margin-bottom:6px;">'+z.ok+' / 10'+(z.ok>=8?' · passed':'')+'</div>'+dim(z.ok>=8?'Now play it: '+esc(u[3]):'8 of 10 passes. Missed items come up more often next round.')+row(btn('quiz','Again',false,z.id)+btn('view','Course',false,'course')+btn('view','Today',false,'today')));
+  }
+  h+=dim('Question '+(z.sel===null?z.n+1:z.n)+' of 10 · '+z.ok+' right');
+  h+='<div style="font-size:18px;margin-bottom:10px;">'+esc(z.q.q)+'</div><div style="display:grid;gap:6px;margin-bottom:10px;">';
+  z.q.o.forEach(function(o){
+    var st='';if(z.sel!==null){if(o===z.q.a)st='background:#1a8f5a;border-color:#1a8f5a;color:#fff;';else if(o===z.sel)st='background:#d6453d;border-color:#d6453d;color:#fff;';}
+    h+=btn('ans',o,false,o,'font-size:15px;'+st);
+  });
+  h+='</div>';
+  if(z.sel!==null)h+=dim(esc(z.q.why))+row(btn('next',z.n===10?'See score':'Next',true));
+  return card(esc(u[1]),h+row(btn('view','Stop',false,'course')));
+}
+function vToday(){
+  var f=unitById(focusUnit()),wk=WEEKS[D.week],done=D.done[today()]||{};
+  var plan=[
+    ['fret','Fretboard notes, 5 min','Note quiz: '+(D.week<2?'E and A strings':D.week<4?'add D and G':'all strings'),'Open quiz','goP:pQ'],
+    ['theory','Theory, 5 min',f[1],'Start drill','quiz:'+f[0]],
+    ['caged','Shape switching, 3 min','Timed CAGED changes','Start','view:caged'],
+    ['pent','Pentatonic, 5 min',wk[2],'Open positions','goP:pPT'],
+    ['play','Solo, 5 min or more',f[3],'Backing track','goP:pBK']
+  ];
+  var h=dim('Streak: '+streak(D.days,today())+' day(s). About 23 minutes. Tick each block when done.');
+  plan.forEach(function(p){
+    var a=p[4].split(':');
+    h+=card((done[p[0]]?'✓ ':'')+esc(p[1]),dim(esc(p[2]))+row(btn(a[0],p[3],false,a[1])+btn('done',done[p[0]]?'Done':'Mark done',!!done[p[0]],p[0])));
+  });
+  return h;
+}
+function vCourse(){
+  var passed=UNITS.filter(function(u){return D.unit[u[0]]>=8;}).length;
+  var h=dim(passed+' of '+UNITS.length+' units passed. Read, drill to 8 of 10, then play it.');
+  UNITS.forEach(function(u,i){
+    var b=D.unit[u[0]];
+    h+=card((b>=8?'✓ ':'')+(i+1)+'. '+esc(u[1]),dim(esc(u[2]))+dim('<b>On the instrument:</b> '+esc(u[3]))+row(btn('quiz',b===undefined?'Start drill':'Drill (best '+b+'/10)',false,u[0])));
+  });
+  h+='<div style="font-weight:500;margin:4px 0 6px;">8-week plan</div>';
+  WEEKS.forEach(function(w,i){h+=card('Week '+(i+1)+(i===D.week?' · current':''),dim(esc(w[0])+'. '+esc(w[2])+'.')+row(btn('week',i===D.week?'Current week':'Set as current',i===D.week,i)));});
+  return h;
+}
+/* ---------- CAGED switching ---------- */
+function cagedNext(){
+  var letters=['C','A','G','E','D'],roots=['C','D','E','F','G','A','Bb','B'],prev=V.caged&&V.caged.s,best=null,bw=-1;
+  for(var i=0;i<5;i++){
+    var s=letters[Math.floor(Math.random()*5)],r=roots[Math.floor(Math.random()*roots.length)];
+    if(s===prev)continue;
+    var list=shapesFor(pc(r),'maj').filter(function(x){return x.lab.charAt(0)===s;});if(!list.length)continue;
+    var t=D.caged[(prev||'-')+s],w=(t?t:4)*(0.5+Math.random());
+    if(w>bw){bw=w;best={s:s,r:r,sh:list[0],prev:prev};}
+  }
+  if(!best){return cagedNext();}
+  best.t=Date.now();best.show=false;V.caged=best;
+}
+function vCaged(){
+  if(INST.id!=='guitar')return card('Shape switching',dim('This drill is for guitar. Choose Guitar at the top.'));
+  if(!V.caged)return card('Shape switching',dim('Fret the chord shown, strum it, then tap Got it. The timer tracks each change from one shape to the next and repeats your slow ones.')+row(btn('cgo','Start',true)))+cagedStats();
+  var c=V.caged;
+  var h='<div style="font-size:22px;text-align:center;">'+esc(c.r)+' major</div><div style="font-size:16px;text-align:center;margin-bottom:8px;">'+c.s+' shape'+(c.prev?' (from '+c.prev+' shape)':'')+'</div>';
+  h+='<svg id="st_dia" viewBox="0 0 200 196" width="100%" style="display:'+(c.show?'block':'none')+';max-width:220px;margin:0 auto;"></svg>';
+  h+=row(btn('cgot','Got it',true,undefined,'flex:1;padding:14px;')+btn('cshow',c.show?'Hide shape':'Show shape',false)+btn('cstop','Stop',false));
+  if(V.msg)h+=dim(esc(V.msg));
+  return card('Shape switching',h)+cagedStats();
+}
+function cagedStats(){
+  var list=Object.keys(D.caged).filter(function(k){return k[0]!=='-';}).sort(function(a,b){return D.caged[b]-D.caged[a];}).slice(0,5);
+  if(!list.length)return '';
+  return card('Slowest changes',list.map(function(k){return '<div style="font-size:13px;">'+k[0]+' → '+k[1]+': '+D.caged[k].toFixed(1)+'s</div>';}).join(''));
+}
+function cagedDraw(){
+  var c=V.caged;if(!c||!c.show||!$('st_dia'))return;
+  var d=dotsFromFrets(c.sh.frets),n={};for(var i=0;i<12;i++)n[i]=SHARPS[i];
+  draw('st_dia',d.d,d.m,c.sh.barre,pc(c.r),n);
+}
+/* ---------- staff reading (guitar sounds an octave below what is written) ---------- */
+var STAFF=['E','F','G','A','B','C','D','E','F','G','A'];
+function staffSvg(i){
+  var y=110-i*7,h='<svg viewBox="0 0 220 140" width="100%" role="img" aria-label="Treble staff with one note" style="display:block;max-width:260px;margin:0 auto;">';
+  for(var l=0;l<5;l++)h+='<line x1="20" x2="200" y1="'+(54+l*14)+'" y2="'+(54+l*14)+'" stroke="currentColor"/>';
+  h+='<text x="24" y="100" font-size="58" fill="currentColor">&#119070;</text><ellipse cx="125" cy="'+y+'" rx="9" ry="6.5" fill="currentColor"/>';
+  return h+'</svg>';
+}
+function staffNext(){var p=V.staff?V.staff.i:-1,i;do{i=Math.floor(Math.random()*STAFF.length);}while(i===p);V.staff={i:i,sel:null,n:V.staff?V.staff.n:0,ok:V.staff?V.staff.ok:0};}
+function vStaff(){
+  if(!V.staff)staffNext();var s=V.staff;
+  var h=dim('Treble clef. Guitar music sounds one octave lower than written.')+staffSvg(s.i)+row(L.map(function(n){var st='';if(s.sel){if(n===STAFF[s.i])st='background:#1a8f5a;color:#fff;';else if(n===s.sel)st='background:#d6453d;color:#fff;';}return btn('staff',n,false,n,'flex:1;'+st);}).join(''));
+  h+=dim(s.ok+' of '+s.n+' right. Lines bottom to top: E G B D F. Spaces: F A C E.');
+  if(s.sel)h+=row(btn('staffn','Next note',true));
+  return card('Read the staff',h);
+}
+/* ---------- rhythm tapping ---------- */
+var CELLS=[[0],[0,.5],[.5],[0,.75],[],[0,.25,.5,.75]];
+function rhNew(){
+  var hits=[],cells=[];
+  for(var b=0;b<4;b++){var c=CELLS[Math.floor(Math.random()*(b===0?2:5))];cells.push(c);c.forEach(function(x){hits.push(b+x);});}
+  V.rh={cells:cells,hits:hits,taps:[],state:'ready',res:''};
+}
+function rhText(c){
+  var s=['·','·','·','·'];c.forEach(function(x){s[x*4]='●';});return s.join(' ');
+}
+function rhRun(listen){
+  var r=V.rh,a=ac(),spb=60/80,t0=a.currentTime+0.15;stopAll();
+  for(var i=0;i<(listen?8:9);i++)metClick(t0+i*spb,i%4===0);
+  if(listen){r.hits.forEach(function(h){sched(64,t0+(4+h)*spb,0.2);});return;}
+  r.state='go';r.taps=[];r.start=performance.now()+(t0-a.currentTime+4*spb)*1000;r.spb=spb;
+  clearTimeout(r.tm);r.tm=setTimeout(function(){rhScore(r);},(t0-a.currentTime+8.6*spb)*1000);
+  render();
+}
+/* subtract the median offset so speaker and touch delay don't count against you */
+function rhScore(r){
+  if(V.rh!==r)return;r.state='done';
+  var want=r.hits.map(function(h){return h*r.spb*1000;}),got=r.taps.map(function(t){return t-r.start;});
+  if(got.length!==want.length){r.res='You tapped '+got.length+' times; the bar has '+want.length+' notes.';}
+  else{
+    var off=got.map(function(g,i){return g-want[i];}),med=off.slice().sort(function(a,b){return a-b;})[Math.floor(off.length/2)];
+    var good=off.filter(function(o){return Math.abs(o-med)<=90;}).length,late=Math.abs(med)>250;
+    r.res=good+' of '+want.length+' evenly placed.'+(late?' The whole bar was shifted against the click.':'');
+    if(good===want.length&&!late){D.rhythm++;}
+  }
+  mark();save();if(V.view==='rhythm')render();
+}
+function vRhythm(){
+  if(!V.rh)rhNew();var r=V.rh;
+  var h=dim('80 BPM. Each group is one beat in four 16ths; ● is a tap. Four count-in clicks, then tap the bar.');
+  h+='<div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:15px;margin-bottom:10px;">'+r.cells.map(function(c,i){return '<div><div>'+rhText(c)+'</div><div style="font-size:11px;color:var(--text-secondary);">'+(i+1)+'</div></div>';}).join('')+'</div>';
+  h+='<button id="st_tap" style="width:100%;padding:34px;font-size:18px;margin-bottom:10px;touch-action:manipulation;"'+(r.state==='go'?'':' disabled')+'>Tap</button>';
+  h+=row(btn('rhl','Hear it',false)+btn('rhg','Play (count-in)',true)+btn('rhn','New rhythm',false));
+  if(r.res)h+=dim(esc(r.res));
+  return card('Rhythm',h+dim('Clean bars so far: '+D.rhythm));
+}
+/* ---------- chord namer ---------- */
+function vNamer(){
+  var names12=['C','C#/Db','D','D#/Eb','E','F','F#/Gb','G','G#/Ab','A','A#/Bb','B'];
+  var res=V.notes.length>1?nameChord(V.notes):[];
+  var h=dim('Tap the notes you are playing.')+'<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;">'+names12.map(function(n,i){return btn('nn',n,V.notes.indexOf(i)>=0,i);}).join('')+'</div>';
+  h+='<div style="font-size:18px;margin-bottom:8px;">'+(V.notes.length<2?'Pick at least two notes':res.length?esc(res.join('  or  ')):'No common chord matches')+'</div>'+row(btn('nclr','Clear',false));
+  return card('Name that chord',h);
+}
+/* ---------- progress ---------- */
+function vProgress(){
+  var h=dim('Streak '+streak(D.days,today())+' day(s) · '+Object.keys(D.days).length+' practice day(s) in total.');
+  h+=card('Accuracy by skill',UNITS.map(function(u){var a=acc(u[0]);return '<div style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:3px;"><span style="flex:1;">'+esc(u[1])+'</span><span style="width:80px;height:8px;background:var(--surface-2);border-radius:4px;overflow:hidden;"><span style="display:block;height:100%;width:'+(a||0)+'%;background:var(--fill-accent);"></span></span><span style="width:38px;text-align:right;">'+(a===null?'—':a+'%')+'</span></div>';}).join(''));
+  h+=card('Backup',dim('Progress lives only in this browser. Copy it somewhere safe, or paste a backup to move it to another device.')+'<textarea id="st_bk" rows="3" style="width:100%;font-size:16px;margin-bottom:8px;" aria-label="Backup text"></textarea>'+row(btn('bkx','Copy backup',false)+btn('bki','Restore from box',false))+(V.msg?dim(esc(V.msg)):''));
+  return h;
+}
+function backup(){
+  var o={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('mte_')===0)o[k]=localStorage.getItem(k);}
+  return JSON.stringify(o);
+}
+function render(){
+  var tabs=[['today','Today'],['course','Course'],['caged','Shapes'],['staff','Staff'],['rhythm','Rhythm'],['namer','Chord namer'],['progress','Progress']];
+  var h=row(tabs.map(function(t){return btn('view',t[1],V.view===t[0]||(V.view==='quiz'&&t[0]==='course'),t[0]);}).join(''));
+  h+=V.view==='quiz'?vQuiz():({today:vToday,course:vCourse,caged:vCaged,staff:vStaff,rhythm:vRhythm,namer:vNamer,progress:vProgress})[V.view]();
+  root.innerHTML=h;
+  cagedDraw();
+  var tap=$('st_tap');if(tap)tap.addEventListener('pointerdown',function(){if(V.rh.state==='go')V.rh.taps.push(performance.now());});
+}
+root.addEventListener('click',function(e){
+  var b=e.target.closest('[data-st]');if(!b)return;
+  var a=b.getAttribute('data-st'),v=b.getAttribute('data-v');
+  if(a==='view'){V.view=v;V.msg='';if(v==='caged')V.caged=null;if(v!=='rhythm'&&V.rh){clearTimeout(V.rh.tm);V.rh=null;}}
+  else if(a==='quiz')return startQuiz(v);
+  else if(a==='ans')return answer(v);
+  else if(a==='next'){var z=V.quiz;z.sel=null;if(z.n<10)z.q=nextQ(z.id);}
+  else if(a==='done'){var d=D.done[today()]||(D.done[today()]={});d[v]=!d[v];if(d[v])mark();save();}
+  else if(a==='week'){D.week=+v;save();}
+  else if(a==='goP'){TAB='P';showTab();$(v).scrollIntoView();return;}
+  else if(a==='cgo'){V.msg='';V.caged=null;cagedNext();}
+  else if(a==='cshow'){V.caged.show=!V.caged.show;}
+  else if(a==='cstop'){V.caged=null;V.msg='';}
+  else if(a==='cgot'){
+    var c=V.caged,sec=(Date.now()-c.t)/1000,key=(c.prev||'-')+c.s;
+    /* ignore walk-away times */
+    if(sec<30){D.caged[key]=D.caged[key]?D.caged[key]*0.6+sec*0.4:sec;mark();save();}
+    V.msg='Last change: '+sec.toFixed(1)+'s';cagedNext();
+  }
+  else if(a==='staff'){var s=V.staff;if(s.sel)return;s.sel=v;s.n++;if(v===STAFF[s.i])s.ok++;mark();save();}
+  else if(a==='staffn')staffNext();
+  else if(a==='rhl')return rhRun(true);
+  else if(a==='rhg')return rhRun(false);
+  else if(a==='rhn'){clearTimeout(V.rh.tm);stopAll();rhNew();}
+  else if(a==='nn'){var i=V.notes.indexOf(+v);if(i<0)V.notes.push(+v);else V.notes.splice(i,1);}
+  else if(a==='nclr')V.notes=[];
+  else if(a==='bkx'){var t=$('st_bk');t.value=backup();t.select();copyText(t.value,b);return;}
+  else if(a==='bki'){
+    try{
+      var o=JSON.parse($('st_bk').value),keysIn=Object.keys(o).filter(function(k){return k.indexOf('mte_')===0&&typeof o[k]==='string';});
+      if(!keysIn.length)throw 0;
+      keysIn.forEach(function(k){localStorage.setItem(k,o[k]);});location.reload();return;
+    }catch(err){V.msg='That is not a backup from this app.';}
+  }
+  render();
+});
+window.studyShow=render;
+window.studyHide=function(){if(V.rh){clearTimeout(V.rh.tm);V.rh=null;}};
+window.studyRefresh=function(){V.caged=null;if(TAB==='ST')render();};
 })();
 </script>
 <div style="text-align:center;font-size:11px;opacity:.6;padding:12px 8px calc(12px + env(safe-area-inset-bottom))">&copy; 2026 Music Theory Explorer &middot; <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY-NC 4.0</a> &middot; non-commercial use only<br>Sounds: FluidR3_GM soundfont, CC BY 3.0, via the midi-js-soundfonts project</div>
